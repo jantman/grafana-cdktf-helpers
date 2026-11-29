@@ -41,7 +41,13 @@ class Hosts:
             alert also requires the host to be actively paging (swap-in plus
             swap-out, averaged over 10 minutes, above this rate). A small swap
             that fills with idle pages and then sits there is not memory
-            pressure; this keeps such a host from alerting forever.
+            pressure; this keeps such a host from alerting forever. Pages
+            stored in or loaded from zswap count too: the kernel counts those
+            as zswpout/zswpin, never pswpout/pswpin, so on a zswap host whose
+            pool never writes back, pswp* stays at zero however hard it is
+            swapping. node_exporter's vmstat collector exports zswp* only when
+            --collector.vmstat.fields includes them; hosts without them are
+            measured by pswp* alone.
         host_fs_space: Optional dict mapping hostname to a dict of
             {mountpoint: free space percent threshold}. Creates a per-mountpoint
             free space alert with that threshold and excludes exactly that
@@ -350,11 +356,21 @@ class Hosts:
         }
         # With a paging filter, a host that is not paging drops out of the
         # result entirely, so no data must read as OK, not as an alert.
+        #
+        # The zswp* term falls back to pswpin * 0 on a host that does not
+        # export it, so that host is not dropped from the sum. A regex
+        # selector summed by instance cannot do this: rate() strips
+        # __name__, so the four series collide before the sum
+        # ("vector cannot contain metrics with the same labelset").
         if swap_min_paging_rate is not None:
             paging_filter = (
-                ' and on(instance) (rate(node_vmstat_pswpin{job="node"}[10m]) + '
-                'rate(node_vmstat_pswpout{job="node"}[10m])) > '
-                f'{swap_min_paging_rate}'
+                ' and on(instance) ('
+                '(rate(node_vmstat_pswpin{job="node"}[10m]) + '
+                'rate(node_vmstat_pswpout{job="node"}[10m])) + on(instance) '
+                '((rate(node_vmstat_zswpin{job="node"}[10m]) + '
+                'rate(node_vmstat_zswpout{job="node"}[10m])) or '
+                'rate(node_vmstat_pswpin{job="node"}[10m]) * 0)'
+                f') > {swap_min_paging_rate}'
             )
             swap_no_data_state = 'OK'
         else:

@@ -153,9 +153,22 @@ def test_swap_min_paging_rate_filters_every_swap_rule():
     assert len(exprs) == 2
     for e in exprs:
         assert e.endswith(
-            ' and on(instance) (rate(node_vmstat_pswpin{job="node"}[10m]) + '
-            'rate(node_vmstat_pswpout{job="node"}[10m])) > 100'
+            ' and on(instance) ('
+            '(rate(node_vmstat_pswpin{job="node"}[10m]) + '
+            'rate(node_vmstat_pswpout{job="node"}[10m])) + on(instance) '
+            '((rate(node_vmstat_zswpin{job="node"}[10m]) + '
+            'rate(node_vmstat_zswpout{job="node"}[10m])) or '
+            'rate(node_vmstat_pswpin{job="node"}[10m]) * 0)'
+            ') > 100'
         )
+
+
+def test_swap_min_paging_rate_counts_zswap():
+    # On a zswap host pswp* stays at zero while zswp* carries all of the
+    # swapping, so a filter on pswp* alone would silence the alert for good.
+    exprs = _swap_exprs(_build(swap_min_paging_rate=100))
+    assert 'rate(node_vmstat_zswpin{job="node"}[10m])' in exprs[0]
+    assert 'rate(node_vmstat_zswpout{job="node"}[10m])' in exprs[0]
 
 
 def test_swap_min_paging_rate_reads_no_data_as_ok():
