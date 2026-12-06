@@ -28,7 +28,13 @@ _DURATION_UNITS: Dict[str, int] = {
 _DURATION_PART = re.compile(r'(\d+)(ms|s|m|h|d|w|y)')
 # A range selector or subquery: ``[5m]``, ``[ 5m ]``, ``[5m:30s]``. Only the
 # range (before any colon) is captured.
-_RANGE_SELECTOR = re.compile(r'\[\s*([0-9smhdwy]+)\s*(?::[^\]]*)?\]')
+# A range selector or subquery range: one or more number+unit parts, so a
+# regex character class such as "[sd]" or "[12]" in a label matcher never
+# matches. Quoted strings are also stripped before scanning (_QUOTED).
+_RANGE_SELECTOR = re.compile(
+    r'\[\s*((?:\d+(?:ms|[smhdwy]))+)\s*(?::[^\]]*)?\]'
+)
+_QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`[^`]*`')
 
 
 def duration_seconds(duration: str) -> int:
@@ -52,10 +58,14 @@ def duration_seconds(duration: str) -> int:
 def max_range_window_seconds(expr: str) -> int:
     """
     The longest range-selector or subquery range in a PromQL expression, in
-    seconds; 0 if it has none (a plain gauge).
+    seconds; 0 if it has none (a plain gauge). Label-matcher strings are
+    ignored. Grafana variables such as ``[$__rate_interval]`` are not
+    resolved and count as no window, so the single-sample check does not
+    cover them.
     """
     windows = [
-        duration_seconds(m.group(1)) for m in _RANGE_SELECTOR.finditer(expr)
+        duration_seconds(m.group(1))
+        for m in _RANGE_SELECTOR.finditer(_QUOTED.sub('""', expr))
     ]
     return max(windows, default=0)
 
@@ -65,7 +75,9 @@ def single_sample_hold_seconds(expr: str, from_: int) -> int:
     How long one bad sample keeps a min (``lt``) or max (``gt``) rule's
     reduced value bad: the sample stays in the expression's own range window
     for that window's length, and each of those points stays in the rule's
-    ``from_``-second range query for ``from_`` more seconds.
+    ``from_``-second range query for ``from_`` more seconds. For a plain
+    gauge (no range window) this undercounts by up to one scrape interval,
+    since the sample stays visible until the next scrape replaces it.
     """
     return max_range_window_seconds(expr) + from_
 

@@ -113,6 +113,16 @@ class TestDurationParsing:
         ('increase(a[15m]) / increase(b[1m])', 900),
         ('avg_over_time((x unless y)[1m:15s])', 60),
         ('max_over_time(x{a="[b]"}[2m])', 120),
+        # Regex character classes made of duration letters/digits used to be
+        # parsed as durations and crash the constructor.
+        ('max_over_time(x{u=~"[sd].*"}[1m])', 60),
+        ('x{id=~"[12]"}', 0),
+        ("min_over_time(x{id=~'cam[12]'}[3m])", 180),
+        ('max_over_time(x{a=~"[5m]"}[1m])', 60),
+        ('rate(x[$__rate_interval])', 0),
+        ('x[5]', 0),
+        ('max_over_time(x[1h30m])', 5400),
+        ('avg_over_time(x[90s:])', 90),
     ])
     def test_max_range_window(self, expr: str, seconds: int) -> None:
         assert max_range_window_seconds(expr) == seconds
