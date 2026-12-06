@@ -274,10 +274,13 @@ class ZoneMinder:
                 },
             ).rule,
             # 8. ZM Monitor ZMC Uptime
-            # zm-exporter (as of 2026-12) computes zmc uptime against a naive
-            # local now() and so reads high by the host's UTC offset (it never
-            # drops below 18000s on an America/New_York host); until that is
-            # fixed in the exporter this rule cannot fire.
+            # Needs zoneminder-prometheus-exporter >= 2.3.0, which reads ZM's
+            # daemon start times in ZM's own timezone (from the ZM API's
+            # host/getTimeZone, or ZM_TIMEZONE). Older exporters compared
+            # them to a naive local now(), so the uptime read high by the
+            # UTC offset whenever the exporter ran in a different timezone
+            # than ZM (never below 18000s for a UTC container against an
+            # America/New_York ZM) and this rule could not fire.
             MetricMinThresholdRule(
                 stack,
                 name='ZM Monitor ZMC Uptime', for_=restart_for,
