@@ -110,7 +110,8 @@ class MetaMonitoring:
                 stack=stack,
                 name='Prometheus Is Down [TF]',
                 expr='min_over_time(up{instance="localhost:9090", job="prometheus"}[1m])',
-                threshold=1, severity='critical',
+                # [1m] + 60s from_ holds one failed scrape for 2 minutes.
+                threshold=1, severity='critical', for_='3m',
                 annotations={
                     "__dashboardUid__": overview.uid,
                     "__panelId__": "1",
@@ -123,6 +124,9 @@ class MetaMonitoring:
                 name='Prometheus Failed Reloads [TF]',
                 expr='max_over_time(prometheus_tsdb_reloads_failures_total{job="prometheus"}[1m])',
                 threshold=0, severity='critical',
+                # An event rule: one occurrence is the alert, held for the
+                # 10-minute from_ so it does not resolve on the next scrape.
+                from_=600, allow_single_sample_alert=True,
                 annotations={
                     "__dashboardUid__": overview.uid,
                     "__panelId__": "33",
@@ -135,6 +139,9 @@ class MetaMonitoring:
                 name='Prometheus WAL Corruptions [TF]',
                 expr='max_over_time(prometheus_tsdb_wal_corruptions_total{job="prometheus"}[1m])',
                 threshold=0, severity='critical',
+                # An event rule: one occurrence is the alert, held for the
+                # 10-minute from_ so it does not resolve on the next scrape.
+                from_=600, allow_single_sample_alert=True,
                 annotations={
                     'description': "Prometheus has had {{ printf \"%.2f\" $values.B.Value }} WAL corruptions in the last 5 minutes",
                     'summary': "Prometheus WAL corrupt"
@@ -153,6 +160,9 @@ class MetaMonitoring:
                 name='Alertmanager Failed Notifications [TF]',
                 expr='sum(increase(alertmanager_notifications_failed_total{instance=~"alertmanager:9093"}[1m]))',
                 threshold=0, severity='critical',
+                # An event rule: one occurrence is the alert, held for the
+                # 10-minute from_ so it does not resolve on the next scrape.
+                from_=600, allow_single_sample_alert=True,
                 annotations={
                     '__dashboardUid__': amdash.uid,
                     '__panelId__': "118",
@@ -165,6 +175,9 @@ class MetaMonitoring:
                 name='Alertmanager Invalid Alerts [TF]',
                 expr='sum(increase(alertmanager_alerts_invalid_total{instance=~"alertmanager:9093"}[1m]))',
                 threshold=0, severity='critical',
+                # An event rule: one occurrence is the alert, held for the
+                # 10-minute from_ so it does not resolve on the next scrape.
+                from_=600, allow_single_sample_alert=True,
                 annotations={
                     '__dashboardUid__': amdash.uid,
                     '__panelId__': "315",
@@ -175,10 +188,15 @@ class MetaMonitoring:
             MetricMinThresholdRule(
                 stack=stack,
                 name='Alertmanager No Instances [TF]',
-                expr='count(alertmanager_build_info)',
-                threshold=0, severity='critical',
+                # count() of nothing is no data, not 0, so `or vector(0)`
+                # turns Alertmanager disappearing entirely into a 0 that
+                # breaches the threshold (no_data_state stays NoData for a
+                # failing query). It was `lt 0` until 0.24.0 and so could
+                # never fire.
+                expr='count(alertmanager_build_info) or vector(0)',
+                threshold=1, severity='critical', for_='2m',
                 annotations={
-                    'description': "Alertmanager has stopped running in the last minute",
+                    'description': "Alertmanager has had {{ printf \"%.0f\" $values.B.Value }} running instances for at least 2 minutes",
                     'summary': "Alertmanager not running"
                 }
             ).rule,

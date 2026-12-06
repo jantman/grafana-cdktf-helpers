@@ -54,6 +54,9 @@ class NutUps:
         )
         if not add_rules:
             return
+        # The min/max rules below hold one sample for 2 minutes ([1m] window
+        # + the 60s from_), so for_='3m' needs the value to stay out of range
+        # rather than firing on one sample.
         rules = [
             InfoLabelValueRule(
                 stack=stack,
@@ -97,7 +100,7 @@ class NutUps:
                 name=f'{upsname} Load [TF]',
                 expr='100 * max_over_time(nut_load{ups="' +
                      upsname + '"}[1m])',
-                threshold=load_threshold,
+                threshold=load_threshold, for_='3m',
                 annotations={
                     "__dashboardUid__": dash.uid,
                     "__panelId__": "6",
@@ -110,7 +113,7 @@ class NutUps:
                 name=f'{upsname} Battery Voltage Low [TF]',
                 expr='min_over_time(nut_battery_voltage_volts{ups=\"' +
                      upsname + '\"}[1m])',
-                threshold=battery_voltage - battery_voltage_low_offset,
+                threshold=battery_voltage - battery_voltage_low_offset, for_='3m',
                 annotations={
                     "__dashboardUid__": dash.uid,
                     "__panelId__": "10",
@@ -123,7 +126,7 @@ class NutUps:
                 name=f'{upsname} Battery Voltage High [TF]',
                 expr='max_over_time(nut_battery_voltage_volts{ups=\"' +
                      upsname + '\"}[1m])',
-                threshold=battery_voltage + battery_voltage_high_offset,
+                threshold=battery_voltage + battery_voltage_high_offset, for_='3m',
                 annotations={
                     "__dashboardUid__": dash.uid,
                     "__panelId__": "10",
@@ -136,7 +139,7 @@ class NutUps:
                 name=f'{upsname} Input Voltage Low [TF]',
                 expr='min_over_time(nut_input_voltage_volts{ups=\"' +
                      upsname + '\"}[1m])',
-                threshold=110,
+                threshold=110, for_='3m',
                 annotations={
                     "__dashboardUid__": dash.uid,
                     "__panelId__": "9",
@@ -149,7 +152,7 @@ class NutUps:
                 name=f'{upsname} Input Voltage High [TF]',
                 expr='max_over_time(nut_input_voltage_volts{ups=\"' +
                      upsname + '\"}[1m])',
-                threshold=voltage_high_threshold,
+                threshold=voltage_high_threshold, for_='3m',
                 annotations={
                     "__dashboardUid__": dash.uid,
                     "__panelId__": "9",
@@ -165,7 +168,7 @@ class NutUps:
                     name=f'{upsname} Output Voltage Low [TF]',
                     expr='min_over_time(nut_output_voltage_volts{ups=\"' +
                          upsname + '\"}[1m])',
-                    threshold=110,
+                    threshold=110, for_='3m',
                     annotations={
                         "__dashboardUid__": dash.uid,
                         "__panelId__": "11",
@@ -178,7 +181,7 @@ class NutUps:
                     name=f'{upsname} Output Voltage High [TF]',
                     expr='max_over_time(nut_output_voltage_volts{ups=\"' +
                          upsname + '\"}[1m])',
-                    threshold=voltage_high_threshold,
+                    threshold=voltage_high_threshold, for_='3m',
                     annotations={
                         "__dashboardUid__": dash.uid,
                         "__panelId__": "11",

@@ -344,13 +344,13 @@ class TestInformationalQueries:
             informational_queries=[InformationalQuery(ref_id='D', expr='x')],
         ),
         lambda stack: MetricMinThresholdRule(
-            stack=stack, name='n', expr='min_over_time(foo[5m])',
-            threshold=1.0, annotations={},
+            stack=stack, name='n', expr='min_over_time(foo[1m])',
+            threshold=1.0, annotations={}, for_='3m',
             informational_queries=[InformationalQuery(ref_id='D', expr='x')],
         ),
         lambda stack: MetricMaxThresholdRule(
-            stack=stack, name='n', expr='max_over_time(foo[5m])',
-            threshold=1.0, annotations={},
+            stack=stack, name='n', expr='max_over_time(foo[1m])',
+            threshold=1.0, annotations={}, for_='3m',
             informational_queries=[InformationalQuery(ref_id='D', expr='x')],
         ),
         lambda stack: MetricLastThresholdRule(

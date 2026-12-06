@@ -5,6 +5,7 @@ from imports.grafana.rule_group import RuleGroup
 from grafana_cdktf_helpers.alert_rule_helpers import (
     MetricLastThresholdRule, MetricMaxThresholdRule, MetricMeanThresholdRule,
     MetricMinThresholdRule, IsHealthySeriesRule, BooleanDisappearingSeriesRule,
+    duration_seconds,
     SystemdInactiveUnitRule,
 )
 
@@ -34,10 +35,15 @@ class ZoneMinder:
     size, heartbeat, last read/write) and of the two restart rules (ZMC
     Uptime, Startup Time). A camera that reboots itself takes a couple of
     minutes to come back, but the restart rules stay true for ~12 minutes
-    afterwards (uptime < 360s, reduced over a 5-minute range) and the
-    last read/write rules for ~6.5 minutes. Raise these to stop alerting on
-    a single short reboot while still catching a dead camera or a restart
-    loop. Defaults are unchanged from before these parameters existed.
+    afterwards (uptime < 360s, reduced over a 5-minute range). Raise these
+    to stop alerting on a single short reboot while still catching a dead
+    camera or a restart loop. Defaults are unchanged from before these
+    parameters existed, except that the Image Size rule (a min rule) uses
+    at least 3m.
+
+    Capture FPS, Last Read Time and Last Write Time ignore samples from the
+    first 60 seconds after a monitor's capture (re)starts, when ZoneMinder
+    reports 0 fps and unset (epoch) read/write times.
 
     zm-exporter reads each monitor's mmap segment by joining the zm
     container's IPC namespace. If the zm container is restarted and the
@@ -133,6 +139,38 @@ class ZoneMinder:
                 f' or ({expr} * 0))'
             )
 
+        # A capture that has just (re)started reports capture fps 0 and, until
+        # it reads and writes its first frame, last_read_time and
+        # last_write_time of 0, i.e. an age of ~1.8e9s. One such sample,
+        # averaged into the 5-minute mean, fired Capture FPS, Last Read Time
+        # and Last Write Time on zmc restarts and camera reconnects: 48 of
+        # their 173 firings at one site in the 30 days to 2026-12-06.
+        # Replayed against that data, this gate removes all 48 and keeps the
+        # firings for cameras that were really down or degraded. Samples
+        # from a capture younger than this many seconds are dropped; the
+        # restart itself is reported by ZM Monitor Startup Time. A camera
+        # that never delivers a frame still fires once its capture is older
+        # than this. A capture that restarts more often than this is dropped
+        # entirely, so Startup Time is what reports a restart loop.
+        capture_startup_ignore = 60
+
+        def skip_capture_startup(selector: str) -> str:
+            # The subquery's 15s step matches the exporter's scrape interval.
+            young = (
+                'zm_monitor_mmap_startup_time_age_seconds' + mon_filter
+                + f' < {capture_startup_ignore}'
+            )
+            return (
+                f'avg_over_time(({selector} unless on(instance, id)'
+                f' ({young}))[1m:15s])'
+            )
+
+        # A min rule holds one sample for its [1m] window + 60s from_, so its
+        # for_ must be over 2 minutes or one sample fires it.
+        min_rule_for = (
+            monitor_for if duration_seconds(monitor_for) >= 180 else '3m'
+        )
+
         if systemd_services is None:
             systemd_services = [
                 'docker-zm.service',
@@ -205,7 +243,7 @@ class ZoneMinder:
             MetricMeanThresholdRule(
                 stack,
                 name='ZM Monitor Capture FPS', for_=monitor_for,
-                expr='avg_over_time(zm_monitor_capture_fps' + mon_filter + '[1m])',
+                expr=skip_capture_startup('zm_monitor_capture_fps' + mon_filter),
                 threshold=capture_fps_threshold,
                 threshold_type='lt', from_=300,
                 annotations={
@@ -215,23 +253,36 @@ class ZoneMinder:
                     "description": "ZM Monitor {{ $values.B.Labels.name }} average capture FPS was {{ printf \"%.2f\" $values.B.Value }} FPS in the last 5 minutes",
                 },
             ).rule,
-            # 7. ZM Monitor ZMC Uptime
+            # 7. ZM Monitor Startup Time
+            # Restart detectors (7, 8): a value under 360s is itself the
+            # event, so one sample is meant to fire them (held for the [1m]
+            # window + 300s from_). Until 0.24.0 their names were the wrong
+            # way round: "ZMC Uptime" read the mmap startup time and
+            # "Startup Time" read the zmc process uptime.
+            #
+            # The mmap startup_time resets whenever zmc (re)starts capture,
+            # including a camera reconnect inside a running zmc, so this one
+            # fires far more often than the zmc process restarts.
             MetricMinThresholdRule(
                 stack,
-                name='ZM Monitor ZMC Uptime', for_=restart_for,
+                name='ZM Monitor Startup Time', for_=restart_for,
                 expr='min_over_time(zm_monitor_mmap_startup_time_age_seconds' + mon_filter + '[1m])',
-                threshold=360, from_=300,
+                threshold=360, from_=300, allow_single_sample_alert=True,
                 annotations={
                     "summary": "ZM Monitor {{ $values.B.Labels.name }} restarted",
                     "description": "ZM Monitor {{ $values.B.Labels.name }} startup time age was {{ printf \"%.2f\" $values.B.Value }} seconds in the last 5 minutes",
                 },
             ).rule,
-            # 8. ZM Monitor Startup Time
+            # 8. ZM Monitor ZMC Uptime
+            # zm-exporter (as of 2026-12) computes zmc uptime against a naive
+            # local now() and so reads high by the host's UTC offset (it never
+            # drops below 18000s on an America/New_York host); until that is
+            # fixed in the exporter this rule cannot fire.
             MetricMinThresholdRule(
                 stack,
-                name='ZM Monitor Startup Time', for_=restart_for,
+                name='ZM Monitor ZMC Uptime', for_=restart_for,
                 expr='min_over_time(zm_monitor_zmc_uptime_seconds' + mon_filter + '[1m])',
-                threshold=360, from_=300,
+                threshold=360, from_=300, allow_single_sample_alert=True,
                 annotations={
                     "summary": "ZM Monitor {{ $values.B.Labels.name }} ZMC restarted",
                     "description": "ZM Monitor {{ $values.B.Labels.name }} ZMC uptime was {{ printf \"%.2f\" $values.B.Value }} seconds in the last 5 minutes",
@@ -240,12 +291,12 @@ class ZoneMinder:
             # 9. ZM Monitor Image Size
             MetricMinThresholdRule(
                 stack,
-                name='ZM Monitor Image Size', for_=monitor_for,
+                name='ZM Monitor Image Size', for_=min_rule_for,
                 expr='min_over_time(zm_monitor_mmap_imagesize' + mon_filter + '[1m])',
-                threshold=image_size_threshold, from_=300,
+                threshold=image_size_threshold,
                 annotations={
                     "summary": "ZM Monitor {{ $values.B.Labels.name }} low image size",
-                    "description": "ZM Monitor {{ $values.B.Labels.name }} image size was {{ printf \"%.2f\" $values.B.Value }} in the last 5 minutes",
+                    "description": "ZM Monitor {{ $values.B.Labels.name }} image size was {{ printf \"%.2f\" $values.B.Value }} in the last 2 minutes",
                 },
             ).rule,
             # 10. ZM Monitor Active
@@ -288,9 +339,9 @@ class ZoneMinder:
             MetricMeanThresholdRule(
                 stack,
                 name='ZM Monitor Last Read Time', for_=monitor_for,
-                expr=gate_on_exporter_stale(
-                    'avg_over_time(zm_monitor_mmap_last_read_time_age_seconds' + mon_filter + '[1m])'
-                ),
+                expr=gate_on_exporter_stale(skip_capture_startup(
+                    'zm_monitor_mmap_last_read_time_age_seconds' + mon_filter
+                )),
                 threshold=last_read_time_threshold,
                 threshold_type='gt', from_=300,
                 annotations={
@@ -304,9 +355,9 @@ class ZoneMinder:
             MetricMeanThresholdRule(
                 stack,
                 name='ZM Monitor Last Write Time', for_=monitor_for,
-                expr=gate_on_exporter_stale(
-                    'avg_over_time(zm_monitor_mmap_last_write_time_age_seconds' + mon_filter + '[1m])'
-                ),
+                expr=gate_on_exporter_stale(skip_capture_startup(
+                    'zm_monitor_mmap_last_write_time_age_seconds' + mon_filter
+                )),
                 threshold=last_write_time_threshold,
                 threshold_type='gt', from_=300,
                 annotations={
@@ -378,7 +429,11 @@ class ZoneMinder:
                     stack, threshold_type='gt', **ws_kwargs
                 )
             else:
-                ws_rule = MetricMaxThresholdRule(stack, **ws_kwargs)
+                # Firing on one slow response is what max mode does (see the
+                # class docstring), so it is not a single-sample warning.
+                ws_rule = MetricMaxThresholdRule(
+                    stack, allow_single_sample_alert=True, **ws_kwargs
+                )
             rules.append(ws_rule.rule)
         if enable_audio_alerts:
             rules.extend([
@@ -386,20 +441,20 @@ class ZoneMinder:
                     stack,
                     name='ZM Monitor Audio Channels',
                     expr='min_over_time(zm_monitor_mmap_audio_channels' + mon_filter + '[1m])',
-                    threshold=1, from_=300,
+                    threshold=1, for_='3m',
                     annotations={
                         "summary": "ZM Monitor {{ $values.B.Labels.name }} no audio",
-                        "description": "ZM Monitor {{ $values.B.Labels.name }} audio channels was {{ printf \"%.2f\" $values.B.Value }} in the last 5 minutes",
+                        "description": "ZM Monitor {{ $values.B.Labels.name }} audio channels was {{ printf \"%.2f\" $values.B.Value }} in the last 2 minutes",
                     },
                 ).rule,
                 MetricMinThresholdRule(
                     stack,
                     name='ZM Monitor Audio Frequency',
                     expr='min_over_time(zm_monitor_mmap_audio_frequency' + mon_filter + '[1m])',
-                    threshold=6000, from_=300,
+                    threshold=6000, for_='3m',
                     annotations={
                         "summary": "ZM Monitor {{ $values.B.Labels.name }} no audio frequency",
-                        "description": "ZM Monitor {{ $values.B.Labels.name }} audio frequency was {{ printf \"%.2f\" $values.B.Value }} in the last 5 minutes",
+                        "description": "ZM Monitor {{ $values.B.Labels.name }} audio frequency was {{ printf \"%.2f\" $values.B.Value }} in the last 2 minutes",
                     },
                 ).rule,
             ])

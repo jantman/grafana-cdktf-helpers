@@ -65,18 +65,26 @@ class DeviceSubsystemRule(MetricMinThresholdRule):
             "summary": "UniFi Site reporting {{ printf \"%.2f\" $values.B.Value }} " +
                        subsystem.upper() + ' ' + suffix,
         }
+        # [1m] window + 60s from_ holds one sample for 2 minutes; for_ 3m
+        # needs the count to stay low instead of firing on one scrape.
         super().__init__(
             stack=unifi.stack, name=name, expr=expr, threshold=threshold,
-            annotations=annotations, severity=severity
+            annotations=annotations, severity=severity, for_='3m'
         )
 
 
 class MissingClientRule(MetricThresholdRule):
 
     def __init__(self, unifi: 'Any', name: str, mac: str, from_: int = 3600):
+        # The long window is deliberate: from_ went to 3600 and for_ from 10m
+        # to 20m in July 2023 ("update missing client rule from DM configs"),
+        # so an idle client is not reported missing. The rule fires when the
+        # client has sent nothing for the whole from_ and then for_ more.
+        # B is a sum of overlapping 5-minute increases, so it is 0 exactly
+        # when nothing was sent but is not itself a packet count.
         expr = f'sum(increase(unpoller_client_transmit_packets_total{{mac="{mac.lower()}"}}[5m]))'
         annotations = {
-            "description": f"Unifi client '{name}' ({mac})" + " has transmitted {{ printf \"%.2f\" $values.B.Value }} packets in the last 10 minutes",
+            "description": f"Unifi client '{name}' ({mac}) has transmitted no packets in the last {from_ // 60} minutes" + " (sum of 5-minute increases: {{ printf \"%.2f\" $values.B.Value }})",
             "summary": f"UniFi Client Missing: {name}",
         }
         super().__init__(

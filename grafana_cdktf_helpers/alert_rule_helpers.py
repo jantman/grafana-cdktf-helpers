@@ -3,9 +3,96 @@ from imports.grafana.rule_group import (
 )
 from typing import TYPE_CHECKING, Dict, List, Optional, Literal
 import json
+import re
+import warnings
 
 if TYPE_CHECKING:
     from grafana_cdktf_helpers.stack import BaseStack
+
+
+class SingleSampleAlertWarning(UserWarning):
+    """
+    A min/max threshold rule whose window is long enough that one bad sample
+    keeps its condition true for the whole ``for_`` duration, so it fires.
+
+    Filter it with ``warnings.filterwarnings('error', category=...)`` to make
+    a synth fail on it, or pass ``allow_single_sample_alert=True`` to the rule
+    for one that is meant to fire on a single sample.
+    """
+
+
+_DURATION_UNITS: Dict[str, int] = {
+    'ms': 0, 's': 1, 'm': 60, 'h': 3600, 'd': 86400, 'w': 604800,
+    'y': 31536000,
+}
+_DURATION_PART = re.compile(r'(\d+)(ms|s|m|h|d|w|y)')
+# A range selector or subquery: ``[5m]``, ``[ 5m ]``, ``[5m:30s]``. Only the
+# range (before any colon) is captured.
+_RANGE_SELECTOR = re.compile(r'\[\s*([0-9smhdwy]+)\s*(?::[^\]]*)?\]')
+
+
+def duration_seconds(duration: str) -> int:
+    """
+    Parse a Prometheus/Grafana duration such as ``90s``, ``5m`` or ``1h30m``
+    into whole seconds (milliseconds are dropped).
+    """
+    duration = duration.strip()
+    pos = 0
+    total = 0
+    for m in _DURATION_PART.finditer(duration):
+        if m.start() != pos:
+            break
+        total += int(m.group(1)) * _DURATION_UNITS[m.group(2)]
+        pos = m.end()
+    if pos != len(duration) or not duration:
+        raise ValueError(f'Cannot parse duration {duration!r}')
+    return total
+
+
+def max_range_window_seconds(expr: str) -> int:
+    """
+    The longest range-selector or subquery range in a PromQL expression, in
+    seconds; 0 if it has none (a plain gauge).
+    """
+    windows = [
+        duration_seconds(m.group(1)) for m in _RANGE_SELECTOR.finditer(expr)
+    ]
+    return max(windows, default=0)
+
+
+def single_sample_hold_seconds(expr: str, from_: int) -> int:
+    """
+    How long one bad sample keeps a min (``lt``) or max (``gt``) rule's
+    reduced value bad: the sample stays in the expression's own range window
+    for that window's length, and each of those points stays in the rule's
+    ``from_``-second range query for ``from_`` more seconds.
+    """
+    return max_range_window_seconds(expr) + from_
+
+
+def warn_if_single_sample_fires(
+    name: str, expr: str, from_: int, for_: str
+) -> None:
+    """
+    Warn when one bad sample would hold a min/max rule's condition true for
+    at least ``for_``, which makes the rule fire on that one sample. For
+    ``min_over_time(x[1m])`` with ``from_=600`` and ``for_='1m'``, one low
+    sample fires an alert lasting about 11 minutes.
+    """
+    hold = single_sample_hold_seconds(expr, from_)
+    for_s = duration_seconds(for_)
+    if hold < for_s:
+        return
+    warnings.warn(
+        f"Alert rule '{name}': one bad sample stays in its window for "
+        f"{hold}s (expression range window {hold - from_}s + from_ {from_}s), "
+        f"which is not shorter than for_ {for_} ({for_s}s), so a single "
+        "sample fires it. Shorten the expression window or from_, lengthen "
+        "for_, or pass allow_single_sample_alert=True if one sample is meant "
+        "to be the alert.",
+        SingleSampleAlertWarning,
+        stacklevel=3,
+    )
 
 
 class InformationalQuery:
@@ -626,12 +713,20 @@ class MetricMinThresholdRule(MetricThresholdRule):
     """
     One rule for a RuleGroup, that alerts when the min (min_over_time) of a
     given metric crosses a single static threshold.
+
+    The min reducer over a ``from_``-second range query holds one low sample
+    for the expression's own range window plus ``from_``. ``from_`` defaults
+    to 60 so that, with a ``[1m]`` window, one sample holds for 2 minutes and
+    a ``for_`` of 3 minutes needs the value to stay low. Construction emits a
+    :class:`SingleSampleAlertWarning` when the hold is not shorter than
+    ``for_``; pass ``allow_single_sample_alert=True`` for a rule where one
+    sample is meant to be the alert.
     """
 
     def __init__(
         self, stack: 'BaseStack', name: str, expr: str,
         threshold: float, annotations: Dict[str, str],
-        for_: str = '1m', severity: str = 'warning', from_: int = 600,
+        for_: str = '1m', severity: str = 'warning', from_: int = 60,
         skip_expr_checks: bool = False, extra_labels: Optional[Dict[str, str]] = None,
         no_data_state: str = 'NoData',
         additional_query_expr: Optional[str] = None,
@@ -641,11 +736,14 @@ class MetricMinThresholdRule(MetricThresholdRule):
         additional_query_from: Optional[int] = None,
         condition_operator: str = 'and',
         informational_queries: Optional[List[InformationalQuery]] = None,
+        allow_single_sample_alert: bool = False,
     ):
         if not skip_expr_checks:
             assert 'min_over_time(' in expr or 'count(' in expr,\
                 f"Expression '{expr}' is expected to contain " \
                 f"'min_over_time(' or 'rate('"
+        if not allow_single_sample_alert:
+            warn_if_single_sample_fires(name, expr, from_, for_)
         reducer = 'min'
         threshold_type = 'lt'
         super().__init__(
@@ -668,12 +766,16 @@ class MetricMaxThresholdRule(MetricThresholdRule):
     """
     One rule for a RuleGroup, that alerts when the max (max_over_time) of a
     given metric crosses a single static threshold.
+
+    The max reducer holds one high sample for the expression's own range
+    window plus ``from_``; see :class:`MetricMinThresholdRule` for why
+    ``from_`` defaults to 60 and for ``allow_single_sample_alert``.
     """
 
     def __init__(
         self, stack: 'BaseStack', name: str, expr: str, threshold: float,
         annotations: Dict[str, str], for_: str = '1m',
-        severity: str = 'warning', from_: int = 600,
+        severity: str = 'warning', from_: int = 60,
         skip_expr_checks: bool = False, extra_labels: Optional[Dict[str, str]] = None,
         no_data_state: str = 'NoData',
         additional_query_expr: Optional[str] = None,
@@ -683,11 +785,14 @@ class MetricMaxThresholdRule(MetricThresholdRule):
         additional_query_from: Optional[int] = None,
         condition_operator: str = 'and',
         informational_queries: Optional[List[InformationalQuery]] = None,
+        allow_single_sample_alert: bool = False,
     ):
         if not skip_expr_checks:
             assert 'max_over_time(' in expr or 'sum(increase(' in expr,\
                 f"Expression '{expr}' is expected to contain 'max_over_time(' " \
                 f"or 'sum(increase('"
+        if not allow_single_sample_alert:
+            warn_if_single_sample_fires(name, expr, from_, for_)
         reducer = 'max'
         threshold_type = 'gt'
         super().__init__(

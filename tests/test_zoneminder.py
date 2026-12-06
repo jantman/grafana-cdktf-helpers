@@ -125,6 +125,7 @@ HEALTH_RULES = [
     'ZM Monitor Last Write Time',
 ]
 RESTART_RULES = ['ZM Monitor ZMC Uptime', 'ZM Monitor Startup Time']
+MIN_HEALTH_RULES = ['ZM Monitor Image Size']
 
 
 class TestMonitorPendingDurations:
@@ -133,7 +134,20 @@ class TestMonitorPendingDurations:
         _zm(stack)
         rules = _rule_kwargs_by_name()
         for name in HEALTH_RULES + RESTART_RULES:
+            if name in MIN_HEALTH_RULES:
+                continue
             assert rules[name]['for_'] == '1m', name
+
+    def test_min_health_rules_wait_out_a_single_sample(self, stack):
+        """A min rule holds one sample for its [1m] window + 60s from_, so
+        its for_ is raised to 3m; a longer monitor_for is kept."""
+        _zm(stack)
+        for name in MIN_HEALTH_RULES:
+            assert _rule_kwargs_by_name()[name]['for_'] == '3m', name
+        alert_rule_helpers.RuleGroupRule.reset_mock()
+        _zm(stack, monitor_for='10m')
+        for name in MIN_HEALTH_RULES:
+            assert _rule_kwargs_by_name()[name]['for_'] == '10m', name
 
     def test_monitor_and_restart_for(self, stack):
         _zm(stack, monitor_for='10m', restart_for='20m')
@@ -159,6 +173,10 @@ class TestMonitorPendingDurations:
 
 
 STALE_NAME = 'ZM Exporter mmap View Stale'
+STARTUP_SKIPPED = {
+    'zm_monitor_mmap_last_read_time_age_seconds',
+    'zm_monitor_mmap_last_write_time_age_seconds',
+}
 MMAP_AGE_METRICS = {
     'ZM Monitor Heartbeat Age': 'zm_monitor_mmap_heartbeat_time_age_seconds',
     'ZM Monitor Last Read Time': 'zm_monitor_mmap_last_read_time_age_seconds',
@@ -188,6 +206,14 @@ def _stale_expr(threshold=60, mon_filter=''):
         f' * on(instance, id) {capturing})'
     )
     return f'({stale} * ({stale} == bool {total}))'
+
+
+def _skip_startup(selector, mon_filter=''):
+    return (
+        f'avg_over_time(({selector} unless on(instance, id)'
+        f' (zm_monitor_mmap_startup_time_age_seconds{mon_filter} < 60))'
+        '[1m:15s])'
+    )
 
 
 def _gated(base, stale):
@@ -251,7 +277,10 @@ class TestExporterMmapViewStale:
         exprs = _query_exprs()
         stale = _stale_expr()
         for name, metric in MMAP_AGE_METRICS.items():
-            base = f'avg_over_time({metric}[1m])'
+            if metric in STARTUP_SKIPPED:
+                base = _skip_startup(metric)
+            else:
+                base = f'avg_over_time({metric}[1m])'
             assert _gated(base, stale) in exprs, name
             # The ungated form must no longer be emitted on its own.
             assert base not in exprs, name
@@ -261,11 +290,14 @@ class TestExporterMmapViewStale:
         exprs = _query_exprs()
         stale = _stale_expr(60, '{name!~"a"}')
         for metric in MMAP_AGE_METRICS.values():
-            base = f'avg_over_time({metric}{{name!~"a"}}[1m])'
+            if metric in STARTUP_SKIPPED:
+                base = _skip_startup(f'{metric}{{name!~"a"}}', '{name!~"a"}')
+            else:
+                base = f'avg_over_time({metric}{{name!~"a"}}[1m])'
             assert _gated(base, stale) in exprs, metric
 
     def test_other_monitor_rules_are_not_gated(self, stack):
         _zm(stack)
         exprs = _query_exprs()
-        assert 'avg_over_time(zm_monitor_capture_fps[1m])' in exprs
+        assert _skip_startup('zm_monitor_capture_fps') in exprs
         assert 'zm_monitor_connected[1m]' in exprs

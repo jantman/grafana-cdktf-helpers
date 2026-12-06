@@ -414,12 +414,14 @@ class Hosts:
             rule=rules, **rg_base
         )
 
-        # MySQL rules
+        # MySQL rules. Each window plus the 60s from_ is shorter than for_ 5m,
+        # so a single sample cannot fire them: a [5m] / [15m] window held
+        # one sample for 15 / 25 minutes until 0.24.0.
         rules = [
             MetricMaxThresholdRule(
                 stack,
                 name="MySQL InnoDB Row Lock Current Waits [TF]",
-                expr='max_over_time(mysql_global_status_innodb_row_lock_current_waits [5m])',
+                expr='max_over_time(mysql_global_status_innodb_row_lock_current_waits [1m])',
                 threshold=1, for_='5m', severity='warning', annotations={
                     "description": "{{ $values.B.Labels.instance }} has {{ printf \"%.0f\" $values.B.Value }} current InnoDB row lock waits which is above threshold of 1",
                     "summary": "{{ $values.B.Labels.instance }} has {{ printf \"%.0f\" $values.B.Value }} current InnoDB row lock waits",
@@ -428,11 +430,14 @@ class Hosts:
             MetricMaxThresholdRule(
                 stack,
                 name="MySQL InnoDB Row Lock Time [TF]",
-                expr='increase(mysql_global_status_innodb_row_lock_time [15m])',
-                threshold=1000000, for_='5m', severity='warning',
+                # 60000ms of lock wait per minute is one session waiting
+                # continuously, about the same rate as the 1000000ms per 15
+                # minutes this used before 0.24.0, but now sustained for 5m.
+                expr='increase(mysql_global_status_innodb_row_lock_time [1m])',
+                threshold=60000, for_='5m', severity='warning',
                 annotations={
-                    "description": "{{ $values.B.Labels.instance }} has {{ printf \"%.0f\" $values.B.Value }}ms increase in InnoDB row lock time which is above threshold of 1000000ms",
-                    "summary": "{{ $values.B.Labels.instance }} has {{ printf \"%.0f\" $values.B.Value }}ms increase in InnoDB row lock time",
+                    "description": "{{ $values.B.Labels.instance }} has {{ printf \"%.0f\" $values.B.Value }}ms increase in InnoDB row lock time in one minute which is above threshold of 60000ms",
+                    "summary": "{{ $values.B.Labels.instance }} has {{ printf \"%.0f\" $values.B.Value }}ms increase in InnoDB row lock time per minute",
                 }, skip_expr_checks=True
             ).rule,
         ]

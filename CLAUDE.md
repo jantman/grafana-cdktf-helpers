@@ -32,6 +32,8 @@ No linter or formatter is configured.
 
 Specialized subclasses: `MetricMeanThresholdRule`, `MetricMinThresholdRule`, `MetricMaxThresholdRule`, `MetricLastThresholdRule`, `BooleanDisappearingSeriesRule`, `IsHealthySeriesRule`, `InfoLabelValueRule`, `MetricChangeRule`, `SystemdInactiveUnitRule`.
 
+**A min or max rule holds one bad sample for its expression's range window plus `from_`.** The query is a range query over `from_` seconds reduced with min/max, so with `min_over_time(x[1m])`, `from_=600` and `for_='1m'` one low sample fires an 11-minute alert. That is why `MetricMinThresholdRule` and `MetricMaxThresholdRule` default to `from_=60` (other classes keep 600: a 60s mean would be ten times more sensitive to one sample), and why their constructors emit `SingleSampleAlertWarning` when window + `from_` >= `for_`. A rule where one sample *is* the alert (an event counter, a restart detector) passes `allow_single_sample_alert=True`. `tests/test_rule_windows.py` checks every min/max rule the helper classes build.
+
 ### High-Level Monitoring Classes
 
 These compose multiple rule groups and dashboards into full monitoring configurations:
