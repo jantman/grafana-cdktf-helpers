@@ -1,4 +1,4 @@
-"""Utility functions for CDKTF Grafana projects."""
+"""Utility functions for cdktn Grafana projects."""
 import json
 import os
 from typing import Optional, Dict, List
@@ -154,7 +154,7 @@ def load_zoneminder_dashboard(
             all-annotations query. When provided, uses ``matchAny: true``.
 
     Returns:
-        The dashboard JSON string ready for use with CDKTF Dashboard.
+        The dashboard JSON string ready for use with cdktn Dashboard.
     """
     base_path = get_shared_dashboard_path('zoneminder.json')
     with open(base_path) as f:

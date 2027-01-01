@@ -1,4 +1,4 @@
-"""Shared UniFi alert rule helper classes for CDKTF Grafana projects."""
+"""Shared UniFi alert rule helper classes for cdktn Grafana projects."""
 from typing import TYPE_CHECKING, Dict
 
 from grafana_cdktf_helpers.alert_rule_helpers import (

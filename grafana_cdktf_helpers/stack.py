@@ -1,4 +1,4 @@
-"""Base CDKTF stack for Grafana-managed infrastructure."""
+"""Base CDK Terrain (cdktn) stack for Grafana-managed infrastructure."""
 import importlib.metadata
 import json
 import logging
@@ -8,20 +8,20 @@ import urllib.request
 from typing import Optional
 
 from constructs import Construct
-from cdktf import TerraformStack
+from cdktn import TerraformStack
 from imports.grafana.provider import GrafanaProvider
 from imports.grafana.data_grafana_data_source import DataGrafanaDataSource
 from grafana_cdktf_helpers.utils import set_annotation_tags
 
 
-REQUIRED_CDKTF_VERSION = '0.21.0'
+REQUIRED_CDKTN_VERSION = '0.25.3'
 
 logger = logging.getLogger(__name__)
 
 
 class BaseStack(TerraformStack):
     """
-    Base CDKTF stack that sets up the Grafana provider and Prometheus
+    Base CDK Terrain (cdktn) stack that sets up the Grafana provider and Prometheus
     data source. Consuming projects should subclass this and add their
     site-specific components.
     """
@@ -34,15 +34,15 @@ class BaseStack(TerraformStack):
         org_id: int = 1,
         auth: Optional[str] = None,
         prometheus_ds_name: str = 'prometheus',
-        check_cdktf_version: bool = True,
+        check_cdktn_version: bool = True,
     ):
-        if check_cdktf_version:
-            cdktf_ver = importlib.metadata.version('cdktf')
-            if cdktf_ver != REQUIRED_CDKTF_VERSION:
+        if check_cdktn_version:
+            cdktn_ver = importlib.metadata.version('cdktn')
+            if cdktn_ver != REQUIRED_CDKTN_VERSION:
                 raise RuntimeError(
-                    f'Error: This project requires cdktf '
-                    f'{REQUIRED_CDKTF_VERSION} but is being run with '
-                    f'{cdktf_ver}'
+                    f'Error: This project requires cdktn '
+                    f'{REQUIRED_CDKTN_VERSION} but is being run with '
+                    f'{cdktn_ver}'
                 )
         super().__init__(scope, ns)
         self.org_id: int = org_id

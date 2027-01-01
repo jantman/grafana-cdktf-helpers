@@ -1,4 +1,4 @@
-"""Test configuration - mock the cdktf-generated grafana imports."""
+"""Test configuration - mock the cdktn-generated grafana imports."""
 import sys
 from unittest.mock import MagicMock
 
@@ -10,7 +10,7 @@ def create_mock_module(name):
     return mock
 
 
-# Mock the cdktf-generated imports that live in each consuming project's
+# Mock the cdktn-generated imports that live in each consuming project's
 # imports/ directory. These are not available when testing the package
 # standalone, so we mock them out.
 _grafana_modules = [
@@ -26,7 +26,7 @@ _grafana_modules = [
 for mod in _grafana_modules:
     create_mock_module(mod)
 
-# Also mock cdktf and constructs if not installed
-for mod in ['cdktf', 'constructs']:
+# Also mock cdktn and constructs if not installed
+for mod in ['cdktn', 'constructs']:
     if mod not in sys.modules:
         create_mock_module(mod)
