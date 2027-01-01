@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-Python library of shared CDKTF helper classes for Grafana alert rules, dashboards, and monitoring. Consumed by site-specific CDKTF projects via pip from git. Requires Python >= 3.10.
+Python library of shared CDK Terrain (cdktn) helper classes for Grafana alert rules, dashboards, and monitoring. Consumed by site-specific cdktn projects via pip from git. Requires Python >= 3.10.
 
 ## Commands
 
@@ -40,11 +40,11 @@ These compose multiple rule groups and dashboards into full monitoring configura
 - **`Hosts`** — host-level monitoring (systemd, filesystem, memory, swap, MySQL)
 - **`MetaMonitoring`** — Prometheus/Alertmanager self-monitoring
 - **`NutUps`** — NUT UPS device monitoring
-- **`BaseStack`** — base CDKTF stack initializing Grafana provider and Prometheus data source
+- **`BaseStack`** — base cdktn stack initializing Grafana provider and Prometheus data source
 
 ### Runtime Dependency on Generated Code
 
-Source files import from `imports.grafana.*` — these are CDKTF-generated provider bindings created per-project by `cdktf get`. They only exist on `sys.path` when running from a consuming project. Tests mock these via `tests/conftest.py` using `sys.modules` patching.
+Source files import from `imports.grafana.*` — these are cdktn-generated provider bindings created per-project by `cdktn get`. They only exist on `sys.path` when running from a consuming project. Tests mock these via `tests/conftest.py` using `sys.modules` patching.
 
 ### Dashboard Builder
 

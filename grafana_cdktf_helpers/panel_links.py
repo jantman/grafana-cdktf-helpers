@@ -31,9 +31,11 @@ import urllib.request
 from typing import Any, Dict, Iterator, List, Optional
 
 import jsii
-from cdktf import IAspect
+from cdktn import IAspect
 
 #: Top-level dashboard key :class:`DashboardResendNonce` writes.
+#: The name predates the move to cdktn. It is stored in every deployed dashboard,
+#: so renaming it would re-send them all.
 NONCE_KEY = 'cdktfResendNonce'
 
 _DASHBOARD_UID_REF = re.compile(r'^\$\{grafana_dashboard\.([^.}]+)\.uid\}$')

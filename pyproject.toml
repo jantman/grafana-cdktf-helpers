@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "grafana-cdktf-helpers"
-version = "0.24.0"
-description = "Shared CDKTF helper classes for Grafana alert rules, dashboards, and monitoring"
+version = "0.25.0"
+description = "Shared CDK Terrain (cdktn) helper classes for Grafana alert rules, dashboards, and monitoring"
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.14"
@@ -13,7 +13,7 @@ authors = [
     {name = "Jason Antman"},
 ]
 dependencies = [
-    "cdktf==0.21.0",
+    "cdktn==0.25.3",
 ]
 
 [project.optional-dependencies]

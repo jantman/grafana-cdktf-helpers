@@ -62,9 +62,9 @@ def test_import_hosts():
 
 
 def test_import_stack():
-    from grafana_cdktf_helpers.stack import BaseStack, REQUIRED_CDKTF_VERSION
+    from grafana_cdktf_helpers.stack import BaseStack, REQUIRED_CDKTN_VERSION
     assert callable(BaseStack)
-    assert isinstance(REQUIRED_CDKTF_VERSION, str)
+    assert isinstance(REQUIRED_CDKTN_VERSION, str)
 
 
 def test_import_utils():

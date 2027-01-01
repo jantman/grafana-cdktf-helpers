@@ -1,4 +1,4 @@
-"""Shared ZoneMinder monitoring class for CDKTF Grafana projects."""
+"""Shared ZoneMinder monitoring class for cdktn Grafana projects."""
 from typing import TYPE_CHECKING, Optional
 
 from imports.grafana.rule_group import RuleGroup

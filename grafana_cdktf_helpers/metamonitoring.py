@@ -1,4 +1,4 @@
-"""Shared MetaMonitoring class for CDKTF Grafana projects.
+"""Shared MetaMonitoring class for cdktn Grafana projects.
 
 Monitors Prometheus, Alertmanager, and related systemd services.
 """
@@ -32,7 +32,7 @@ class MetaMonitoring:
     Prometheus, Alertmanager, and monitoring-stack systemd services.
 
     Parameters:
-        stack: The CDKTF stack.
+        stack: The cdktn stack.
         monitoring_hostname: Hostname running the monitoring stack
             (e.g. 'titan' or 'palantir').
         monitoring_services: List of systemd service names to monitor.

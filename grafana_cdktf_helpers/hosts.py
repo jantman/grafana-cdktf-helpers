@@ -1,4 +1,4 @@
-"""Shared Hosts monitoring class for CDKTF Grafana projects.
+"""Shared Hosts monitoring class for cdktn Grafana projects.
 
 Creates dashboards and alert rules for host-level monitoring:
 systemd services, filesystems, memory, swap, MySQL.
@@ -27,7 +27,7 @@ class Hosts:
     monitoring.
 
     Parameters:
-        stack: The CDKTF stack.
+        stack: The cdktn stack.
         host_mem: Dict mapping hostname to memory threshold in bytes.
             RAM used alerts are created for each entry.
         org_id: Optional org_id to pass to RuleGroup constructors.

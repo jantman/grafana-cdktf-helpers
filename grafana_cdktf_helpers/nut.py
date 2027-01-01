@@ -1,4 +1,4 @@
-"""Shared NUT UPS monitoring class for CDKTF Grafana projects."""
+"""Shared NUT UPS monitoring class for cdktn Grafana projects."""
 import json
 from typing import TYPE_CHECKING, Optional
 
